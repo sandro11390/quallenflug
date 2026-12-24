@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<title>Quallenflug</title>
+<meta name="claude:search" content="Quallenflug is a one-tap arcade game for phones. The player taps to pulse a small coral jellyfish upward through gaps between underwater rocks, collecting pearls that charge a protective bubble. Illustrated teal deep-sea scene, best score remembered, sound toggle. Also: tap to fly game, endless side-scroller, Geschicklichkeitsspiel.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#06404f;color:#fff6e6;font:500 17px/1.45 Grandstander,ui-rounded,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+header{position:fixed;inset:12px 14px auto;display:flex;justify-content:space-between;align-items:start;pointer-events:none}
+header div{display:flex;gap:8px}
+button{font:inherit;font-weight:700;color:#06303c;background:#fff6e6;border:0;border-radius:22px;min-height:44px;padding:4px 16px;pointer-events:auto;touch-action:manipulation;cursor:pointer}
+button:focus-visible{outline:3px solid #ffd2a8;outline-offset:3px}
+#score{font-size:52px;font-weight:800;line-height:1}
+#pearls{font-size:15px}
+#panel{position:fixed;inset:auto 0 9%;margin:auto;width:min(340px,calc(100% - 32px));text-align:center;pointer-events:none}
+h1{font-size:clamp(40px,12vw,52px);font-weight:800;line-height:1.05;margin:0 0 8px}
+p{margin:0 0 14px;text-wrap:balance}
+#go{background:#ff7a5c;color:#2b0a12;font-size:20px;min-height:54px;padding:6px 30px;border-radius:28px}
+[hidden]{display:none!important}
+</style></head><body>
+<canvas id="c" aria-label="Spielfeld: tippen, um die Qualle steigen zu lassen"></canvas>
+<header><div style="display:block"><div id="score">0</div><span id="pearls"></span></div><div><button id="snd">Ton an</button><button id="pau" hidden>Pause</button></div></header>
+<section id="panel" aria-live="polite"><h1 id="ti">Quallenflug</h1><p id="tx"></p><button id="go">Los geht’s</button></section>
+<script>
+{
+const $=i=>document.getElementById(i),c=$('c'),g=c.getContext('2d'),H=640,R=15,HW=32;
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+let W=300,k=1,S,best=0,snd=true,ac,last=0,acc=0,overAt=0;
+try{best=+localStorage.getItem('qf-best')||0;snd=localStorage.getItem('qf-snd')!=='0'}catch{}
+const save=(a,b)=>{try{localStorage.setItem(a,b)}catch{}};
+const fresh=()=>({mode:'ready',y:270,v:0,t:0,d:0,cols:[],next:420,score:0,pearls:0,shield:false,inv:0,flash:0});
+const px=()=>Math.min(W*.3,240);
+function size(){const r=Math.min(devicePixelRatio||1,2);c.width=innerWidth*r;c.height=innerHeight*r;k=c.height/H;W=c.width/k}
+function tone(a,b,d,v=.08,type='sine'){if(!snd||!ac)return;const o=ac.createOscillator(),q=ac.createGain(),t=ac.currentTime;o.type=type;o.frequency.setValueAtTime(a,t);o.frequency.exponentialRampToValueAtTime(b,t+d);q.gain.setValueAtTime(v,t);q.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(q).connect(ac.destination);o.start();o.stop(t+d)}
+function audio(){try{ac??=new (window.AudioContext||window.webkitAudioContext)();if(ac.state!=='running')ac.resume().catch(()=>{})}catch{}}
+function ui(){
+ const m=S.mode,play=m==='play';
+ $('score').textContent=S.score;
+ $('pearls').textContent=S.shield?'Schutzblase aktiv':`Perlen ${S.pearls} von 5`;
+ $('snd').textContent=snd?'Ton an':'Ton aus';$('snd').hidden=play;$('pau').hidden=!play;$('panel').hidden=play;
+ $('ti').textContent={ready:'Quallenflug',pause:'Pause',over:S.score&&S.score>=best?'Neuer Rekord!':'Autsch!'}[m]||'';
+ $('tx').textContent={ready:'Tippe, um aufzusteigen. Fünf Perlen ergeben eine Schutzblase.'+(best?` Dein Rekord: ${best}`:''),pause:'Die Strömung wartet auf dich.',over:`Geschafft: ${S.score} · Rekord: ${best}`}[m]||'';
+ $('go').textContent={ready:'Los geht’s',pause:'Weiter',over:'Noch einmal'}[m]||'';
+}
+function tap(){
+ audio();
+ if(S.mode==='over'){if(performance.now()-overAt<450)return;S=fresh()}
+ if(S.mode!=='play'){S.mode='play';last=0;ui()}
+ S.v=-330;S.pulse=1;tone(260,430,.12);
+}
+function pause(){if(S.mode==='play'){S.mode='pause';ui()}}
+function hit(){
+ if(S.inv>0)return;
+ if(S.shield){S.shield=false;S.inv=1.5;S.v=-240;tone(700,180,.3);ui();return}
+ S.mode='over';overAt=performance.now();S.flash=1;tone(220,60,.45,.14,'triangle');
+ if(S.score>best){best=S.score;save('qf-best',best)}
+ ui();
+}
+const gapY=o=>o.y+Math.sin(S.t*1.3+o.ph)*o.amp;
+function step(dt){
+ const sp=130+Math.min(S.score,40)*1.6,x=px();
+ S.t+=dt;S.d+=sp*dt;S.v=Math.min(S.v+1050*dt,480);S.y+=S.v*dt;S.inv=Math.max(0,S.inv-dt);S.pulse=Math.max(0,(S.pulse||0)-dt*3.5);
+ while(S.next<S.d+W+80){const n=S.score;S.cols.push({x:S.next,y:190+Math.random()*250,gap:Math.max(150,196-n*1.4),amp:n>9?Math.min(28,(n-9)*3):0,ph:Math.random()*6,s:Math.random(),pearl:Math.random()<.7,py:Math.random()*70-35});S.next+=235}
+ S.cols=S.cols.filter(o=>o.x>S.d-80);
+ for(const o of S.cols){
+  const dx=o.x-S.d-x,y=gapY(o);
+  if(o.pearl&&Math.hypot(dx,y+o.py-S.y)<R+14){o.pearl=false;tone(880,1320,.16);if(!S.shield&&++S.pearls>=5){S.pearls=0;S.shield=true;tone(520,1560,.4)}ui()}
+  if(!o.done&&dx<-HW){o.done=true;S.score++;tone(520,660,.1,.05);ui()}
+  const ex=Math.max(0,Math.abs(dx)-HW+5),top=Math.max(0,S.y-(y-o.gap/2-4)),bot=Math.max(0,y+o.gap/2+4-S.y);
+  if(Math.hypot(ex,top)<R||Math.hypot(ex,bot)<R){hit();if(S.mode!=='play')return}
+ }
+ if(S.y<R){S.y=R;S.v=0}
+ if(S.y>H-38){S.y=H-38;hit();S.v=Math.min(S.v,-300)}
+}
+function hills(col,base,amp,par){const o=S.d*par;g.fillStyle=col;g.beginPath();g.moveTo(0,H);for(let x=0;x<=W+16;x+=16){const u=(x+o)/90;g.lineTo(x,base-amp*(Math.sin(u)*.5+Math.sin(u*2.3+1)*.3+Math.sin(u*.47)*.6))}g.lineTo(W+16,H);g.fill()}
+function rock(x,tip,up,s){ // up: grows from the seabed, otherwise hangs from above
+ g.save();g.translate(x,tip);if(!up)g.scale(1,-1);
+ const L=up?H-tip+20:tip+20,w=HW;
+ const p=()=>{g.beginPath();g.moveTo(-w,L);g.lineTo(-w,28);g.bezierCurveTo(-w,6,-w*.6,0,-6,0);g.bezierCurveTo(w*.6,0,w,8,w,30);g.lineTo(w,L);g.closePath()};
+ p();g.fillStyle=up?'#7b2f5b':'#25616b';g.fill();g.save();g.clip();
+ g.fillStyle=up?'#572047':'#174853';g.beginPath();g.moveTo(10,0);for(let y=0;y<L;y+=44)g.quadraticCurveTo(-6+s*10,y+22,9,y+44);g.lineTo(w,L);g.lineTo(w,0);g.fill();
+ g.fillStyle=up?'#a8456f':'#3b8288';for(let y=46;y<L;y+=62){g.beginPath();g.ellipse(-17+s*8,y,9,5,.3,0,7);g.fill()}
+ g.strokeStyle=up?'#ffab8f':'#7cc7bb';g.lineWidth=5;g.beginPath();g.moveTo(-w,L);g.lineTo(-w,28);g.bezierCurveTo(-w,6,-w*.6,0,-6,0);g.stroke();g.restore();
+ g.lineCap='round';g.lineWidth=5;
+ for(let i=0;i<4;i++){const y=40+i*74+s*24,q=i%2?1:-1,z=calm?0:Math.sin(S.t*2+i)*3;if(y>L)break;g.strokeStyle=up?'#ff7a5c':'#9fd06a';g.beginPath();g.moveTo(q*(w-3),y);g.quadraticCurveTo(q*(w+9),y+(up?-3:3),q*(w+8)+z,y-17);g.moveTo(q*(w+3),y-3);g.lineTo(q*(w-2)+z,y-19);g.stroke()}
+ g.restore();
+}
+function pearl(x,y){g.fillStyle='#fff0dc';g.beginPath();g.arc(x,y,9,0,7);g.fill();g.fillStyle='#e9b9b4';g.beginPath();g.arc(x,y,9,.2,2.4);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(x-3,y-3,2.6,0,7);g.fill()}
+function jelly(x,y){
+ const p=S.pulse||0,t=calm?0:S.t;g.save();g.translate(x,y);g.rotate(Math.max(-.3,Math.min(.4,S.v/1100)));
+ if(S.inv>0&&Math.sin(S.t*24)>0)g.globalAlpha=.45;
+ g.fillStyle='rgba(255,190,150,.16)';g.beginPath();g.arc(0,0,38,0,7);g.fill();
+ g.lineCap='round';for(let i=0;i<5;i++){const a=-13+i*6.5,l=20+p*9+(i%2)*6;g.strokeStyle=i%2?'#ffd2a8':'#ff9478';g.lineWidth=3.4;g.beginPath();g.moveTo(a,6);g.bezierCurveTo(a-5+Math.sin(t*6+i)*4,12,a+3,l-4,a-7+Math.sin(t*5+i)*5,l+4);g.stroke()}
+ g.scale(1-p*.12,1+p*.14);
+ const b=()=>{g.beginPath();g.moveTo(-21,7);g.bezierCurveTo(-24,-26,24,-26,21,7);for(let i=0;i<4;i++)g.quadraticCurveTo(15.7-i*10.5,13,10.5-i*10.5,7);g.closePath()};
+ b();g.fillStyle='#ff7a5c';g.fill();g.save();g.clip();g.fillStyle='#d94c58';g.beginPath();g.ellipse(17,8,18,24,.4,0,7);g.fill();g.fillStyle='#ffc09c';g.beginPath();g.ellipse(-9,-11,8,4,-.5,0,7);g.fill();g.restore();
+ g.fillStyle='#2b0a12';g.beginPath();g.arc(1,-1,2.8,0,7);g.arc(12,-1,2.8,0,7);g.fill();g.fillStyle='#fff';g.beginPath();g.arc(2,-2,1,0,7);g.arc(13,-2,1,0,7);g.fill();
+ g.strokeStyle='#2b0a12';g.lineWidth=1.8;g.beginPath();if(S.mode==='over')g.arc(6.5,6,2.5,3.3,6.1);else g.arc(6.5,2,2.8,.2,2.9);g.stroke();g.restore();
+ if(S.shield){g.strokeStyle='#d9fff4';g.fillStyle='rgba(200,255,240,.14)';g.lineWidth=2.5;g.beginPath();g.arc(x,y+3,33,0,7);g.fill();g.stroke();g.beginPath();g.arc(x,y+3,26,3.6,4.4);g.stroke()}
+}
+function draw(){
+ g.setTransform(k,0,0,k,0,0);
+ let q=g.createLinearGradient(0,0,0,H);q.addColorStop(0,'#48b8ae');q.addColorStop(.5,'#13818b');q.addColorStop(1,'#06404f');g.fillStyle=q;g.fillRect(0,0,W,H);
+ g.fillStyle='rgba(235,255,225,.09)';for(let i=0;i<5;i++){const a=W*(i*.27-.05)+(calm?0:Math.sin(S.t*.4+i)*12);g.beginPath();g.moveTo(a,0);g.lineTo(a+34+i*6,0);g.lineTo(a-70,H);g.lineTo(a-170,H);g.fill()}
+ hills('#1d7f88',500,70,.12);hills('#106674',555,56,.28);
+ g.strokeStyle='rgba(225,255,245,.4)';g.lineWidth=1.5;for(let i=0;i<14;i++){const x=((i*97-S.d*.4)%(W+40)+W+40)%(W+40)-20,y=H-((i*131+(calm?0:S.t*(18+i%4*8)))%H);g.beginPath();g.arc(x,y,2+i%4*1.5,0,7);g.stroke()}
+ for(const o of S.cols){const x=o.x-S.d,y=gapY(o);rock(x,y-o.gap/2,false,o.s);rock(x,y+o.gap/2,true,o.s);if(o.pearl)pearl(x,y+o.py)}
+ hills('#e2b483',H-14,7,1);hills('#b97e67',H-3,5,1);
+ jelly(px(),S.y);
+ if(S.flash>0&&!calm){g.fillStyle=`rgba(255,240,220,${S.flash*.45})`;g.fillRect(0,0,W,H)}
+}
+function frame(n){
+ const dt=last?Math.min((n-last)/1000,.1):0;last=n;
+ if(S.mode==='play'){acc+=dt;while(acc>=1/120&&S.mode==='play'){step(1/120);acc-=1/120}}
+ else{acc=0;if(S.mode==='ready'){S.t+=dt;S.y=270+(calm?0:Math.sin(S.t*2)*9)}if(S.mode==='over'){S.v=Math.min(S.v+500*dt,220);S.y=Math.min(H-38,S.y+S.v*dt);S.flash=Math.max(0,S.flash-dt*4)}}
+ draw();requestAnimationFrame(frame);
+}
+function start(d){
+ S=d&&d.S?{...fresh(),...d.S}:fresh();if(S.mode==='play')S.mode='pause';
+ size();ui();addEventListener('resize',size);
+ c.addEventListener('pointerdown',e=>{e.preventDefault();if(S.mode!=='pause')tap()});
+ c.addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+ $('go').onclick=tap;$('pau').onclick=pause;
+ $('snd').onclick=()=>{snd=!snd;save('qf-snd',snd?1:0);audio();ui()};
+ addEventListener('keydown',e=>{if(e.target.tagName==='BUTTON'&&e.code!=='ArrowUp')return;if(['Space','ArrowUp'].includes(e.code)){e.preventDefault();if(!e.repeat)tap()}if(e.code==='KeyP'||e.code==='Escape')pause()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+ requestAnimationFrame(frame);
+}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S}));
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+}
+</script></body></html>
